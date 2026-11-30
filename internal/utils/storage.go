@@ -3,6 +3,8 @@
 package utils
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,11 +25,37 @@ func StorageDirectory(subdir string) string {
 	return filepath.Join(storageRoot, subdir)
 }
 
+const maxStateNameLength = 64
+
+// stateName converts a user supplied name into a safe file name component.
+// Path separators and control characters are replaced, and "."/".." are mapped
+// to the unnamed sentinel. A short hash is appended when the name changes so
+// different names cannot collide. Other characters are preserved for
+// compatibility with existing state files.
 func stateName(name string) string {
 	if name == "" {
 		return "__noname__"
 	}
-	return name
+	cleaned := strings.Map(func(r rune) rune {
+		if r == '/' || r == '\\' || r < 0x20 {
+			return '_'
+		}
+		return r
+	}, name)
+	changed := cleaned != name
+	if cleaned == "." || cleaned == ".." {
+		cleaned = "__noname__"
+		changed = true
+	}
+	if len(cleaned) > maxStateNameLength {
+		cleaned = cleaned[:maxStateNameLength]
+		changed = true
+	}
+	if changed {
+		sum := sha256.Sum256([]byte(name))
+		cleaned += "-" + hex.EncodeToString(sum[:4])
+	}
+	return cleaned
 }
 
 // SaveTunAddress persists the last address assigned by the server.

@@ -41,7 +41,7 @@ func New(cfg config.Config) *Client {
 	}
 	c.tun = tun.New(cfg.Name, cfg.MTU, cfg.Strict)
 	c.peer = peer.NewManager(cfg.Password, cfg.Stun, cfg.Discovery, cfg.RouteCost, cfg.Port, cfg.Localhost)
-	c.ws = websocket.NewClient(cfg.Name, cfg.Password, cfg.WebSocket, cfg.Connections, cfg.Tun, cfg.Expt, cfg.VMAC)
+	c.ws = websocket.NewClient(cfg.Name, cfg.Password, cfg.WebSocket, cfg.Connections, cfg.Tun, cfg.Expt, cfg.VMAC, cfg.InsecureTLS, cfg.CAFile)
 	return c
 }
 

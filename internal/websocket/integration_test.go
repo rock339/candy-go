@@ -148,7 +148,7 @@ func TestHandshakeWithMockServer(t *testing.T) {
 
 	uri := "ws" + strings.TrimPrefix(server.URL, "http")
 	host := newFakeHost()
-	ws := NewClient("", password, uri, 1, "", "0.0.0.0/0", vmac)
+	ws := NewClient("", password, uri, 1, "", "0.0.0.0/0", vmac, false, "")
 	if err := ws.Run(host); err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -208,7 +208,7 @@ func TestRunAfterClose(t *testing.T) {
 	defer server.Close()
 
 	host := newFakeHost()
-	client := NewClient("", "pw", "ws"+strings.TrimPrefix(server.URL, "http"), 1, "", "0.0.0.0/0", "0123456789abcdef")
+	client := NewClient("", "pw", "ws"+strings.TrimPrefix(server.URL, "http"), 1, "", "0.0.0.0/0", "0123456789abcdef", false, "")
 	client.Close()
 	if err := client.Run(host); err != nil {
 		t.Fatalf("Run: %v", err)

@@ -4,7 +4,7 @@
 
 使用 Go 对 [candy](https://github.com/lanthora/candy) 客户端进行 1:1 重构，仅支持 **Debian/Linux**。服务端由 [cacao](https://github.com/lanthora/cacao) 提供。
 
-当前版本：**0.1.4**
+当前版本：**0.1.5**
 
 ## 特性
 
@@ -63,6 +63,8 @@ sudo cp candy.cfg /etc/candy.cfg
 | `--connections` | WebSocket 连接数（1-8） | `1` |
 | `--mtu` | TUN 设备 MTU | `1400` |
 | `--localhost` | 用于 P2P 的本地 IPv4 地址 | 自动探测 |
+| `--insecure` | `wss://` 跳过证书校验，仅用于调试 | `false` |
+| `--ca` | 自定义 PEM CA 文件，用于校验 `wss://` | 空 |
 | `--debug` | 输出调试日志 | `false` |
 | `--no-timestamp` | 日志不显示时间戳 | `false` |
 | `--logdir` | 日志写入 `<dir>/app.log` 并轮转 | 空 |
@@ -127,13 +129,26 @@ WantedBy=multi-user.target
 ## 限制
 
 - 仅支持 Debian/Linux 客户端，不包含服务端。
-- `wss://` 不校验服务端证书（等价 `VERIFY_NONE`），请仅在可信网络中使用。
+- `wss://` 默认校验服务端证书；使用自签证书时通过 `--ca` 指定 CA，或显式加 `--insecure` 关闭校验（不推荐）。
 
 ## 许可证
 
 [GNU General Public License v3.0](LICENSE)。
 
 ## 版本
+
+### 0.1.5
+
+修复与优化：
+
+- `wss://` 默认校验证书；新增 `--ca` 指定私有 CA，`--insecure` 显式关闭校验（仅调试）。
+- STUN 响应校验源 IP、源端口和 transaction ID，拒绝伪造的公网映射。
+- DHCP/expected-address 响应校验时间戳与密码哈希，拒绝不属于本次请求的地址下发。
+- STUN 解析/DNS 失败或 P2P UDP socket 初始化失败时降级为中继，不再拆掉已建立的 WebSocket/TUN。
+- 重连改为指数退避并加入抖动（1 秒到 30 秒），稳定连接后重置。
+- 地址变化时持续持久化，不再只保存第一次分配的地址。
+- TUN 设备已存在但地址变化时重新配置，不再保留旧地址。
+- 状态文件名清洗特殊字符并追加哈希后缀，避免路径穿越和重名。
 
 ### 0.1.4
 

@@ -5,7 +5,10 @@ package websocket
 import (
 	"bytes"
 	"crypto/tls"
+	"crypto/x509"
 	"fmt"
+	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -34,6 +37,8 @@ type Client struct {
 	exptCidr    string
 	vmac        string
 	connections int
+	insecureTLS bool
+	caFile      string
 
 	mu                sync.Mutex
 	conn              *websocket.Conn
@@ -47,13 +52,18 @@ type Client struct {
 	lastActive  atomic.Int64
 	pingPayload string
 
+	exptMu        sync.Mutex
+	exptTimestamp int64
+	exptHash      [32]byte
+	exptPending   bool
+
 	wg        sync.WaitGroup
 	closeOnce sync.Once
 }
 
 // NewClient creates a WebSocket client. exptCidr is the last address assigned
 // by the server (or 0.0.0.0/0) used when requesting a DHCP address.
-func NewClient(name, password, uri string, connections int, tunCidr, exptCidr, vmac string) *Client {
+func NewClient(name, password, uri string, connections int, tunCidr, exptCidr, vmac string, insecureTLS bool, caFile string) *Client {
 	if connections < 1 {
 		connections = 1
 	}
@@ -68,6 +78,8 @@ func NewClient(name, password, uri string, connections int, tunCidr, exptCidr, v
 		vmac:        vmac,
 		connections: connections,
 		tunCidr:     tunCidr,
+		insecureTLS: insecureTLS,
+		caFile:      caFile,
 		relay:       newRelay(),
 	}
 }
@@ -75,13 +87,37 @@ func NewClient(name, password, uri string, connections int, tunCidr, exptCidr, v
 // clientOS is reported to the server in the WebSocket ping payload.
 const clientOS = "linux"
 
+func (c *Client) tlsConfig() (*tls.Config, error) {
+	config := &tls.Config{
+		MinVersion:         tls.VersionTLS12,
+		InsecureSkipVerify: c.insecureTLS,
+	}
+	if !strings.HasPrefix(strings.ToLower(c.uri), "wss://") || c.insecureTLS || c.caFile == "" {
+		return config, nil
+	}
+	pem, err := os.ReadFile(c.caFile)
+	if err != nil {
+		return nil, fmt.Errorf("read ca file %q: %w", c.caFile, err)
+	}
+	pool, err := x509.SystemCertPool()
+	if err != nil || pool == nil {
+		pool = x509.NewCertPool()
+	}
+	if !pool.AppendCertsFromPEM(pem) {
+		return nil, fmt.Errorf("ca file %q contains no PEM certificates", c.caFile)
+	}
+	config.RootCAs = pool
+	return config, nil
+}
+
 func (c *Client) dial() (*websocket.Conn, error) {
+	tlsConfig, err := c.tlsConfig()
+	if err != nil {
+		return nil, err
+	}
 	dialer := websocket.Dialer{
 		HandshakeTimeout: 5 * time.Second,
-		TLSClientConfig: &tls.Config{
-			// The original client uses Context::VERIFY_NONE for wss.
-			InsecureSkipVerify: true,
-		},
+		TLSClientConfig:  tlsConfig,
 	}
 	conn, _, err := dialer.Dial(c.uri, nil)
 	if err != nil {
@@ -324,6 +360,10 @@ func (c *Client) handleExptTun(buffer []byte) {
 		utils.Warnf("invalid expt tun message: %s", utils.ToHex(buffer))
 		return
 	}
+	if !c.acceptExptTun(msg) {
+		utils.Warnf("unexpected expt tun message: %s", utils.ToHex(buffer))
+		return
+	}
 	address, err := core.ParseAddress(msg.CIDR)
 	if err != nil {
 		utils.Warnf("invalid expt tun cidr: %v", err)
@@ -396,7 +436,30 @@ func (c *Client) sendExptTun() {
 		utils.Warnf("invalid expected tun cidr: %v", err)
 		address = core.Address{}
 	}
-	c.sendFrame(NewExptTun(address.ToCIDR(), c.password, utils.UnixTime()))
+	timestamp := utils.UnixTime()
+	request := NewExptTun(address.ToCIDR(), c.password, timestamp)
+
+	c.exptMu.Lock()
+	c.exptTimestamp = timestamp
+	copy(c.exptHash[:], request[41:])
+	c.exptPending = true
+	c.exptMu.Unlock()
+
+	c.sendFrame(request)
+}
+
+// acceptExptTun verifies that a DHCP/expected-address response belongs to the
+// request sent by this client. cacao echoes the request timestamp and password
+// hash, so a response for another request, or a forged one without the shared
+// password, is rejected.
+func (c *Client) acceptExptTun(msg ParsedExptTun) bool {
+	c.exptMu.Lock()
+	defer c.exptMu.Unlock()
+	if !c.exptPending || msg.Timestamp != c.exptTimestamp || msg.Hash != c.exptHash {
+		return false
+	}
+	c.exptPending = false
+	return true
 }
 
 func (c *Client) sendDiscovery(dst core.IP4) {
