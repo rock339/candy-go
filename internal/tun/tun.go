@@ -144,12 +144,18 @@ func (t *Tun) setAddress(cidr string) error {
 
 func (t *Tun) up() error {
 	t.mu.RLock()
-	already := t.dev != nil
+	dev := t.dev
+	devName := t.devName
+	ip, mask := t.ip, t.mask
 	t.mu.RUnlock()
-	if already {
-		// A repeated address assignment must not create a second device and
-		// leak the previous one.
-		return nil
+	if dev != nil {
+		// Reconfigure an existing device instead of creating a second one.
+		// This keeps the interface address in sync when the server assigns a
+		// new address without restarting the client.
+		if devName == "" {
+			return nil
+		}
+		return configureDevice(devName, ip, mask, t.mtu)
 	}
 
 	name := "candy"
@@ -165,10 +171,6 @@ func (t *Tun) up() error {
 		_ = dev.Close()
 		return errInvalidDeviceName
 	}
-
-	t.mu.RLock()
-	ip, mask := t.ip, t.mask
-	t.mu.RUnlock()
 
 	if err := configureDevice(actual, ip, mask, t.mtu); err != nil {
 		_ = dev.Close()

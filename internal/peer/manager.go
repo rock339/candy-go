@@ -3,6 +3,7 @@
 package peer
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/sha256"
@@ -62,12 +63,14 @@ type Manager struct {
 
 	host core.Host
 
-	stunMu     sync.Mutex
-	stunURI    string
-	stunAddr   *net.UDPAddr
-	stunNeeded bool
-	stunIP     core.IP4
-	stunPort   uint16
+	stunMu      sync.Mutex
+	stunURI     string
+	stunAddr    *net.UDPAddr
+	stunNeeded  bool
+	stunIP      core.IP4
+	stunPort    uint16
+	stunTID     [12]byte
+	stunTIDSeen bool
 
 	peerMu sync.RWMutex
 	peers  map[core.IP4]*Peer
@@ -139,7 +142,9 @@ func (m *Manager) getTunIP() core.IP4 {
 func (m *Manager) Run(host core.Host) error {
 	m.host = host
 	if err := m.updateStun(); err != nil {
-		return err
+		// A broken or unreachable STUN server only disables P2P; the client can
+		// still use the cacao relay, so keep the tunnel alive.
+		utils.Warnf("stun disabled, falling back to relay: %v", err)
 	}
 	if m.localhost.IsEmpty() {
 		m.detectLocalhost()
@@ -238,8 +243,9 @@ func (m *Manager) msgLoop() {
 			}
 			m.startOnce.Do(func() {
 				if err := m.startBackground(); err != nil {
-					utils.Errorf("peer socket init failed: %v", err)
-					m.host.Shutdown()
+					// Keep the WebSocket and TUN running; without the UDP
+					// socket only P2P is unavailable and packets use the relay.
+					utils.Errorf("peer socket init failed, falling back to relay: %v", err)
 				}
 			})
 		case core.MsgSysRt:
@@ -397,10 +403,17 @@ func (m *Manager) pollLoop(conn *net.UDPConn) {
 
 func (m *Manager) isStunResponse(address *net.UDPAddr, data []byte) bool {
 	endpoint := m.stunEndpoint()
-	if endpoint == nil || endpoint.Port != address.Port {
+	if endpoint == nil || endpoint.Port != address.Port || !address.IP.Equal(endpoint.IP) {
 		return false
 	}
-	return len(data) >= 2 && data[0] == 0x01 && data[1] == 0x01
+	if len(data) < 20 || data[0] != 0x01 || data[1] != 0x01 {
+		return false
+	}
+	m.stunMu.Lock()
+	seen := m.stunTIDSeen
+	tid := m.stunTID
+	m.stunMu.Unlock()
+	return seen && bytes.Equal(data[8:20], tid[:])
 }
 
 func (m *Manager) sendStunRequest() {
@@ -409,6 +422,10 @@ func (m *Manager) sendStunRequest() {
 		return
 	}
 	request := newStunRequest()
+	m.stunMu.Lock()
+	copy(m.stunTID[:], request[8:20])
+	m.stunTIDSeen = true
+	m.stunMu.Unlock()
 	if m.sendTo(request, endpoint) != len(request) {
 		utils.Warnf("the stun request was not completely sent")
 	}

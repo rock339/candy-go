@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -55,7 +54,6 @@ func main() {
 
 	var current atomic.Pointer[client.Client]
 	var stopped atomic.Bool
-	var saveOnce sync.Once
 
 	go func() {
 		<-signals
@@ -65,10 +63,13 @@ func main() {
 		}
 	}()
 
-	// Persist the first address assigned by the server, like the original CLI.
+	// Persist every newly assigned address. Reconnects may receive a different
+	// DHCP lease, and the cached value is used as the expected address on the
+	// next start.
 	go func() {
 		ticker := time.NewTicker(time.Second)
 		defer ticker.Stop()
+		last := cfg.Expt
 		for range ticker.C {
 			if stopped.Load() {
 				return
@@ -77,18 +78,21 @@ func main() {
 			if c == nil {
 				continue
 			}
-			if cidr := c.TunCIDR(); cidr != "" {
-				saveOnce.Do(func() {
-					if err := utils.SaveTunAddress(cfg.Name, cidr); err != nil {
-						utils.Warnf("save latest address failed: %v", err)
-					}
-				})
-				return
+			cidr := c.TunCIDR()
+			if cidr == "" || cidr == last {
+				continue
 			}
+			if err := utils.SaveTunAddress(cfg.Name, cidr); err != nil {
+				utils.Warnf("save latest address failed: %v", err)
+				continue
+			}
+			last = cidr
 		}
 	}()
 
+	delay := time.Second
 	for !stopped.Load() {
+		started := time.Now()
 		instance := client.New(cfg)
 		current.Store(instance)
 		// A signal may have arrived between the loop check and Store, in
@@ -100,8 +104,40 @@ func main() {
 		if stopped.Load() {
 			break
 		}
-		time.Sleep(time.Second)
+		stable := time.Since(started) >= 30*time.Second
+		if stable {
+			delay = time.Second
+		}
+		sleep := delay * time.Duration(80+utils.RandomInt(0, 40)) / 100
+		utils.Debugf("reconnect in %s", sleep)
+		if !stable {
+			delay *= 2
+			if delay > 30*time.Second {
+				delay = 30 * time.Second
+			}
+		}
+		if !sleepWithStop(sleep, &stopped) {
+			break
+		}
 	}
 
 	utils.Infof("candy-go stopped")
+}
+
+func sleepWithStop(delay time.Duration, stopped *atomic.Bool) bool {
+	deadline := time.Now().Add(delay)
+	for {
+		if stopped.Load() {
+			return false
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return true
+		}
+		step := 200 * time.Millisecond
+		if remaining < step {
+			step = remaining
+		}
+		time.Sleep(step)
+	}
 }

@@ -35,6 +35,8 @@ type Config struct {
 	Port        int
 	MTU         int
 	Connections int
+	InsecureTLS bool
+	CAFile      string
 
 	// VMAC and Expt are derived from the persistent state directory.
 	VMAC string
@@ -86,6 +88,8 @@ func Parse(args []string) (Config, error) {
 	fs.IntVar(&cfg.RouteCost, "r", cfg.RouteCost, "relay routing cost (shorthand)")
 	fs.IntVar(&cfg.Discovery, "discovery", cfg.Discovery, "periodic P2P discovery interval in seconds, 0 disables it")
 	fs.StringVar(&cfg.Localhost, "localhost", cfg.Localhost, "local IPv4 address used for peering")
+	fs.BoolVar(&cfg.InsecureTLS, "insecure", cfg.InsecureTLS, "skip TLS certificate verification for wss://")
+	fs.StringVar(&cfg.CAFile, "ca", cfg.CAFile, "PEM CA bundle used to verify wss:// servers")
 	fs.BoolVar(&cfg.NoTimestamp, "no-timestamp", cfg.NoTimestamp, "omit timestamps from log lines")
 	fs.BoolVar(&cfg.Debug, "debug", cfg.Debug, "enable debug logging")
 	fs.StringVar(&cfg.LogDir, "logdir", cfg.LogDir, "write logs to <dir>/app.log instead of stderr")
@@ -162,7 +166,7 @@ func flagTakesValue(arg string) bool {
 	case "-m", "--mode", "-w", "--websocket", "-p", "--password",
 		"-n", "--name", "-t", "--tun", "-s", "--stun", "--port",
 		"--connections", "--mtu", "-r", "--route", "--discovery",
-		"--localhost", "--logdir":
+		"--localhost", "--ca", "-ca", "--logdir":
 		return true
 	}
 	return false
@@ -236,6 +240,10 @@ func applyKey(cfg *Config, key, value string) error {
 		}
 	case "localhost":
 		cfg.Localhost = value
+	case "insecure":
+		cfg.InsecureTLS = value == "true"
+	case "ca":
+		cfg.CAFile = value
 	case "discovery":
 		number, err := parseInt()
 		if err != nil {
