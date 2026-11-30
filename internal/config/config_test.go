@@ -19,6 +19,8 @@ mtu = 1300
 route = 5
 connections = 2
 discovery = 60
+logdir = /var/log/candy
+storage = /var/lib/candy
 unknown = value
 `
 	path := filepath.Join(t.TempDir(), "candy.cfg")
@@ -42,6 +44,9 @@ unknown = value
 	}
 	if cfg.MTU != 1300 || cfg.RouteCost != 5 || cfg.Connections != 2 || cfg.Discovery != 60 {
 		t.Fatalf("integer options mismatch: %+v", cfg)
+	}
+	if cfg.LogDir != "/var/log/candy" {
+		t.Fatalf("logdir = %q", cfg.LogDir)
 	}
 }
 

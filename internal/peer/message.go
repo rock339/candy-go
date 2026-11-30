@@ -25,6 +25,11 @@ const (
 	RTTLimit int32 = math.MaxInt32
 	retryMin int32 = 30
 	retryMax int32 = 3600
+	// relayRefreshTicks controls how often a relay-enabled peer re-measures
+	// delay and re-advertises routes. The original client used 60 ticks, which
+	// made relay failover take up to a minute; 5 ticks keeps convergence fast
+	// with negligible extra traffic.
+	relayRefreshTicks uint32 = 5
 )
 
 const (

@@ -4,7 +4,7 @@
 
 使用 Go 对 [candy](https://github.com/lanthora/candy) 客户端进行 1:1 重构，仅支持 **Debian/Linux**。服务端由 [cacao](https://github.com/lanthora/cacao) 提供。
 
-当前版本：**0.1.2**
+当前版本：**0.1.3**
 
 ## 特性
 
@@ -70,6 +70,8 @@ sudo cp candy.cfg /etc/candy.cfg
 
 配置文件示例见 [candy.cfg](candy.cfg)。服务端选项 `dhcp`、`sdwan` 会被忽略，请在 cacao 中配置。
 
+配置文件同样支持 `logdir`（日志目录），与命令行 `--logdir` 等价；`storage` 固定为 `/var/lib/candy`，配置为其他路径时会给出提示并忽略。
+
 ## 示例
 
 ```bash
@@ -132,6 +134,15 @@ WantedBy=multi-user.target
 [GNU General Public License v3.0](LICENSE)。
 
 ## 版本
+
+### 0.1.3
+
+修复与优化：
+
+- 中继快速收敛：DELAY/ROUTE 刷新周期由 60 秒缩短为 5 秒，中继故障切换从最长约 60 秒降至约 5–8 秒。
+- 配置文件支持 `logdir`，与 `--logdir` 等价。
+- `storage` 固定为 `/var/lib/candy`；配置为其他路径时提示并忽略，不再产生无意义的 unknown 告警。
+- 新增 `logdir` 配置解析测试。
 
 ### 0.1.2
 

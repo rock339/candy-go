@@ -288,7 +288,7 @@ func (p *Peer) Tick() {
 	case stateConnected:
 		if p.checkLocked(3 * time.Second) {
 			p.sendHeartbeatLocked()
-			if p.mgr.clientRelayEnabled() && p.tickCount%60 == 0 {
+			if p.mgr.clientRelayEnabled() && p.tickCount%relayRefreshTicks == 0 {
 				p.sendDelayLocked()
 			}
 		} else {

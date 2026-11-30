@@ -202,6 +202,13 @@ func applyKey(cfg *Config, key, value string) error {
 		cfg.Stun = value
 	case "name":
 		cfg.Name = value
+	case "logdir":
+		cfg.LogDir = value
+	case "storage":
+		// The state directory is fixed at /var/lib/candy.
+		if value != "/var/lib/candy" {
+			utils.Warnf("storage is fixed at /var/lib/candy, ignoring %q", value)
+		}
 	case "localhost":
 		cfg.Localhost = value
 	case "discovery":
