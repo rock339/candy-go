@@ -45,7 +45,6 @@ type Client struct {
 	relay       *relay
 	sendMu      sync.Mutex
 	lastActive  atomic.Int64
-	lastPing    atomic.Int64
 	pingPayload string
 
 	wg        sync.WaitGroup
@@ -113,7 +112,6 @@ func (c *Client) Run(host core.Host) error {
 
 	now := time.Now().UnixMilli()
 	c.lastActive.Store(now)
-	c.lastPing.Store(now)
 	c.pingPayload = fmt.Sprintf("candy::%s::%s::%s", clientOS, version.Version, utils.HostnameUTF8())
 
 	conn.SetPongHandler(func(string) error {
@@ -228,9 +226,10 @@ func (c *Client) keepAlive() {
 			c.Close()
 			return
 		}
-		if now-c.lastActive.Load() > controlPingIdle.Milliseconds() &&
-			now-c.lastPing.Load() > controlPingIdle.Milliseconds() {
-			c.lastPing.Store(now)
+		// Retry the keepalive ping every tick while the control connection is
+		// idle, matching the original client. A single lost ping must not cause
+		// a disconnect.
+		if now-c.lastActive.Load() > controlPingIdle.Milliseconds() {
 			c.sendPing()
 		}
 	}
@@ -385,7 +384,6 @@ func (c *Client) sendAuth() {
 	c.sendFrame(NewAuth(address.Host, c.password, utils.UnixTime()))
 	c.host.TunMsgQueue().Write(core.Msg{Kind: core.MsgTunAddr, Data: []byte(address.ToCIDR())}, 0)
 	c.host.PeerMsgQueue().Write(core.Msg{Kind: core.MsgTunAddr, Data: []byte(address.ToCIDR())}, 0)
-	c.lastPing.Store(time.Now().UnixMilli())
 	c.sendPing()
 	if c.connections > 1 {
 		c.sendFrame(NewMulti(uint8(c.connections - 1)))
@@ -427,6 +425,7 @@ func (c *Client) handleMulti(buffer []byte) {
 		return
 	}
 	c.supervisorStarted = true
+	c.wg.Add(target)
 	c.mu.Unlock()
 
 	for i := 0; i < target; i++ {
@@ -436,6 +435,7 @@ func (c *Client) handleMulti(buffer []byte) {
 }
 
 func (c *Client) dataLoop(join []byte) {
+	defer c.wg.Done()
 	join[0] = KindJoin
 	delay := 0
 	failures := 0

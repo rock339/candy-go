@@ -14,7 +14,7 @@ import (
 
 const (
 	relayPingInterval    = 15 * time.Second
-	relayDataReadTimeout = 45 * time.Second
+	relayDataReadTimeout = 30 * time.Second
 )
 
 // relay multiplexes relayed IPv4 packets over the negotiated data
@@ -48,7 +48,6 @@ func (r *relay) closeAll() {
 func (r *relay) run(conn *websocket.Conn, receive func([]byte), active func() bool) {
 	r.conns.Store(conn, struct{}{})
 	defer r.conns.Delete(conn)
-	defer r.connections.Add(-1)
 	r.connections.Add(1)
 
 	conn.SetPingHandler(func(appData string) error {
@@ -127,6 +126,9 @@ func (r *relay) run(conn *websocket.Conn, receive func([]byte), active func() bo
 	connected.Store(false)
 	_ = conn.Close()
 	<-senderDone
+	// Decrement before checking so that the last connection observes zero,
+	// like the original relay ("if (--connections == 0) queue.clear()").
+	r.connections.Add(-1)
 	if r.connections.Load() == 0 {
 		r.queue.Clear()
 	}

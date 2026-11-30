@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/rock339/candy-go/internal/core"
 	"github.com/rock339/candy-go/internal/utils"
 )
 
@@ -118,6 +119,11 @@ func Parse(args []string) (Config, error) {
 		fs.Usage()
 		return cfg, errors.New("websocket address is required")
 	}
+	if cfg.Tun != "" {
+		if _, err := core.ParseAddress(cfg.Tun); err != nil {
+			return cfg, fmt.Errorf("invalid tun address %q: %w", cfg.Tun, err)
+		}
+	}
 
 	cfg.VMAC = utils.VirtualMAC(cfg.Name)
 	cfg.Expt = utils.LoadTunAddress(cfg.Name)
@@ -132,6 +138,7 @@ func findConfigPath(args []string) string {
 			if i+1 < len(args) {
 				return args[i+1]
 			}
+			return ""
 		case strings.HasPrefix(arg, "--config="):
 			return strings.TrimPrefix(arg, "--config=")
 		case strings.HasPrefix(arg, "-config="):
@@ -139,8 +146,26 @@ func findConfigPath(args []string) string {
 		case strings.HasPrefix(arg, "-c="):
 			return strings.TrimPrefix(arg, "-c=")
 		}
+		// Skip the value of a preceding option so that a value which happens
+		// to look like -c=... or -config=... is not mistaken for the path.
+		if flagTakesValue(arg) {
+			i++
+		}
 	}
 	return ""
+}
+
+// flagTakesValue reports whether arg is an option that consumes the next
+// command line argument as its value.
+func flagTakesValue(arg string) bool {
+	switch arg {
+	case "-m", "--mode", "-w", "--websocket", "-p", "--password",
+		"-n", "--name", "-t", "--tun", "-s", "--stun", "--port",
+		"--connections", "--mtu", "-r", "--route", "--discovery",
+		"--localhost", "--logdir":
+		return true
+	}
+	return false
 }
 
 func applyFile(cfg *Config, path string) error {

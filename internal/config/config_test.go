@@ -67,6 +67,24 @@ func TestFindConfigPath(t *testing.T) {
 	if got := findConfigPath([]string{"-w", "ws://x"}); got != "" {
 		t.Fatalf("unexpected path: %q", got)
 	}
+	// A password value that looks like a config option must not be treated as
+	// the configuration file path.
+	for _, args := range [][]string{
+		{"-p", "-config=/tmp/x"},
+		{"--password", "-c=/tmp/x"},
+		{"-p", "--config=/tmp/x"},
+	} {
+		if got := findConfigPath(args); got != "" {
+			t.Fatalf("findConfigPath(%v) = %q, want empty", args, got)
+		}
+	}
+}
+
+func TestParseRejectsInvalidTun(t *testing.T) {
+	cfg, err := Parse([]string{"-w", "ws://example.com", "-t", "not-a-cidr"})
+	if err == nil {
+		t.Fatalf("expected error, got tun=%q", cfg.Tun)
+	}
 }
 
 func TestInvalidInteger(t *testing.T) {

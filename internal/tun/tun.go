@@ -143,6 +143,15 @@ func (t *Tun) setAddress(cidr string) error {
 }
 
 func (t *Tun) up() error {
+	t.mu.RLock()
+	already := t.dev != nil
+	t.mu.RUnlock()
+	if already {
+		// A repeated address assignment must not create a second device and
+		// leak the previous one.
+		return nil
+	}
+
 	name := "candy"
 	if t.name != "" {
 		name = "candy-" + t.name

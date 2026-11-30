@@ -215,7 +215,14 @@ func addSystemRoute(name string, entry core.SysRouteEntry) error {
 			if len(data) >= 4 {
 				code := int32(binary.NativeEndian.Uint32(data[:4]))
 				if code != 0 {
-					return fmt.Errorf("netlink route add failed: %v", unix.Errno(-code))
+					errno := unix.Errno(-code)
+					if errno == unix.EEXIST {
+						// The route already exists (for example the server
+						// pushed the same entry twice); treat it as success
+						// instead of tearing down the whole client.
+						return nil
+					}
+					return fmt.Errorf("netlink route add failed: %v", errno)
 				}
 			}
 		}

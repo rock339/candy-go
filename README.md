@@ -4,7 +4,7 @@
 
 使用 Go 对 [candy](https://github.com/lanthora/candy) 客户端进行 1:1 重构，仅支持 **Debian/Linux**。服务端由 [cacao](https://github.com/lanthora/cacao) 提供。
 
-当前版本：**0.1.3**
+当前版本：**0.1.4**
 
 ## 特性
 
@@ -134,6 +134,23 @@ WantedBy=multi-user.target
 [GNU General Public License v3.0](LICENSE)。
 
 ## 版本
+
+### 0.1.4
+
+修复与优化：
+
+- 启动时校验 `tun` 配置，非法 CIDR 直接报错退出，避免静默失效。
+- 最后一个数据连接退出时正确清空 relay 队列，避免重连后补发陈旧报文。
+- 解密循环改为逐包读取当前 AEAD，地址重新下发后不再使用旧密钥。
+- 控制连接空闲时按上游策略每秒重发 PING，降低单次丢包导致的误断线。
+- 数据连接线程纳入 WaitGroup，关闭流程与上游一致。
+- 修复关闭与 UDP socket 初始化竞态导致的文件描述符泄漏。
+- 日志轮转重新打开失败时返回错误，不再空指针 panic。
+- `discovery` 间隔改用 uint64 计算，避免极端配置触发除零 panic。
+- 配置文件路径识别会跳过选项值，避免误判以 `-c=`/`-config=` 开头的参数值。
+- 重复下发系统路由（EEXIST）不再导致客户端退出。
+- 重复下发 TUN 地址不再重复创建设备。
+- 数据连接空闲超时与上游一致（30 秒）。
 
 ### 0.1.3
 

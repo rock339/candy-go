@@ -60,8 +60,7 @@ type Manager struct {
 	routeCost         int
 	localhost         core.IP4
 
-	host   core.Host
-	socket *net.UDPConn
+	host core.Host
 
 	stunMu     sync.Mutex
 	stunURI    string
@@ -85,7 +84,9 @@ type Manager struct {
 	closeOnce        sync.Once
 
 	socketMu sync.Mutex
-	tickTick uint32
+	socket   *net.UDPConn
+	closed   bool
+	tickTick uint64
 
 	wg sync.WaitGroup
 }
@@ -100,7 +101,7 @@ func NewManager(password, stunURI string, discoveryInterval, routeCost, listenPo
 		stunURI:           stunURI,
 		peers:             make(map[core.IP4]*Peer),
 		rtTable:           make(map[core.IP4]PeerRouteEntry),
-		tickTick:          utils.RandomUint32(),
+		tickTick:          uint64(utils.RandomUint32()),
 	}
 	if localhost != "" {
 		if ip, err := core.ParseIP4(localhost); err == nil {
@@ -159,6 +160,7 @@ func (m *Manager) Close() {
 		m.socketMu.Lock()
 		conn := m.socket
 		m.socket = nil
+		m.closed = true
 		m.socketMu.Unlock()
 		if conn != nil {
 			_ = conn.Close()
@@ -277,13 +279,17 @@ func (m *Manager) startBackground() error {
 	if err != nil {
 		return err
 	}
-	if !m.host.Running() {
+	_ = conn.SetReadBuffer(16 * 1024 * 1024)
+	_ = conn.SetWriteBuffer(16 * 1024 * 1024)
+	// Re-check the closed flag under socketMu so a Close that races with this
+	// startup cannot leave an unreferenced socket behind (closeOnce would not
+	// run again).
+	m.socketMu.Lock()
+	if m.closed || !m.host.Running() {
+		m.socketMu.Unlock()
 		_ = conn.Close()
 		return nil
 	}
-	_ = conn.SetReadBuffer(16 * 1024 * 1024)
-	_ = conn.SetWriteBuffer(16 * 1024 * 1024)
-	m.socketMu.Lock()
 	m.socket = conn
 	m.socketMu.Unlock()
 
@@ -332,7 +338,7 @@ func (m *Manager) tickLoop() {
 
 		if m.discoveryInterval > 0 && m.stunEnabled() {
 			m.tickTick++
-			if m.tickTick%uint32(m.discoveryInterval) == 0 {
+			if m.tickTick%uint64(m.discoveryInterval) == 0 {
 				m.host.WsMsgQueue().Write(core.Msg{Kind: core.MsgDiscovery}, 0)
 			}
 		}
@@ -351,11 +357,14 @@ func (m *Manager) tickLoop() {
 	}
 }
 
+func (m *Manager) currentAEAD() cipher.AEAD {
+	m.stateMu.RLock()
+	defer m.stateMu.RUnlock()
+	return m.aead
+}
+
 func (m *Manager) pollLoop(conn *net.UDPConn) {
 	defer m.wg.Done()
-	m.stateMu.RLock()
-	aead := m.aead
-	m.stateMu.RUnlock()
 
 	buffer := make([]byte, 1500)
 	for m.host.Running() {
@@ -379,7 +388,8 @@ func (m *Manager) pollLoop(conn *net.UDPConn) {
 			m.handleStunResponse(data)
 			continue
 		}
-		if plaintext, err := decryptGCM(aead, data); err == nil {
+		// Read the key per packet: a later MsgTunAddr must take effect.
+		if plaintext, err := decryptGCM(m.currentAEAD(), data); err == nil {
 			m.handleMessage(plaintext, address)
 		}
 	}

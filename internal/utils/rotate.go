@@ -58,14 +58,16 @@ func (w *rotatingWriter) Write(p []byte) (int, error) {
 		}
 	}
 	if w.size+int64(len(p)) > maxLogSize {
-		w.rotate()
+		if err := w.rotate(); err != nil {
+			return 0, err
+		}
 	}
 	n, err := w.file.Write(p)
 	w.size += int64(n)
 	return n, err
 }
 
-func (w *rotatingWriter) rotate() {
+func (w *rotatingWriter) rotate() error {
 	_ = w.file.Close()
 	w.file = nil
 	for i := maxLogFiles - 1; i >= 1; i-- {
@@ -75,7 +77,7 @@ func (w *rotatingWriter) rotate() {
 	}
 	_ = os.Rename(w.path, w.path+".1")
 	_ = os.Remove(fmt.Sprintf("%s.%d", w.path, maxLogFiles))
-	_ = w.open()
+	return w.open()
 }
 
 // Close closes the underlying file.
