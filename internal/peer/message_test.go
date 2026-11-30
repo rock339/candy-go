@@ -92,6 +92,21 @@ func TestParseStunResponseMapped(t *testing.T) {
 	}
 }
 
+func TestParseStunResponseIPv6Ignored(t *testing.T) {
+	buffer := make([]byte, 20)
+	binary.BigEndian.PutUint16(buffer[0:2], 0x0101)
+	binary.BigEndian.PutUint16(buffer[2:4], 12)
+	attr := make([]byte, 12)
+	binary.BigEndian.PutUint16(attr[0:2], 0x0020)
+	binary.BigEndian.PutUint16(attr[2:4], 8)
+	attr[5] = 0x02 // IPv6 family, unsupported
+	buffer = append(buffer, attr...)
+
+	if _, _, ok := parseStunResponse(buffer); ok {
+		t.Fatal("IPv6 mapped address should be ignored")
+	}
+}
+
 func TestDelayEncoding(t *testing.T) {
 	src := core.MustIP4("10.0.0.1")
 	dst := core.MustIP4("10.0.0.2")

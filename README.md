@@ -4,7 +4,7 @@
 
 使用 Go 对 [candy](https://github.com/lanthora/candy) 客户端进行 1:1 重构，仅支持 **Debian/Linux**。服务端由 [cacao](https://github.com/lanthora/cacao) 提供。
 
-当前版本：**0.1.0**
+当前版本：**0.1.1**
 
 ## 特性
 
@@ -21,7 +21,7 @@
 
 ## 构建
 
-要求 Go 1.22 或更高版本。
+要求 Go 1.22 或更高版本。建议使用最新的 Go 1.25.x/1.26.x 工具链构建，以包含标准库安全修复。
 
 ```bash
 git clone https://github.com/rock339/candy-go.git
@@ -133,4 +133,21 @@ WantedBy=multi-user.target
 
 ## 版本
 
-**0.1.0**：candy 客户端 Go 重构版，仅支持 Debian/Linux。
+### 0.1.1
+
+修复与优化：
+
+- 修复 TUN 读取缓冲区复用导致出队报文被后续读取覆盖的问题。
+- WebSocket 增加 1 MiB 帧大小限制，降低超大帧导致的内存风险。
+- 数据报文队列增加 4096 上限，系统路由增加 4096 上限。
+- 系统路由目的地址按掩码规范化后再写入内核。
+- STUN 映射地址增加 IPv4 family 校验，忽略 IPv6 结果。
+- 修复 `Shutdown` 与 `Run` 的竞态，避免收到退出信号后客户端被重新拉起。
+- 修正数据连接重连退避的上限计算，与原仓库行为一致。
+- TUN 状态读写改用 `RWMutex`，降低报文热路径锁竞争。
+- 升级 `gorilla/websocket` 至修复弱随机掩码问题的版本。
+- 清理未使用字段；`go vet`、`staticcheck`、`govulncheck` 均无问题。
+
+### 0.1.0
+
+candy 客户端 Go 重构版，仅支持 Debian/Linux。

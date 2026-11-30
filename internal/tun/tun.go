@@ -24,6 +24,9 @@ type device interface {
 	Close() error
 }
 
+// maxRoutes bounds the number of system routes accepted from the server.
+const maxRoutes = 4096
+
 // Tun reads packets from the virtual interface, applies system routes and
 // forwards packets to the peer module. It mirrors the original TUN module.
 type Tun struct {
@@ -31,10 +34,9 @@ type Tun struct {
 	mtu    int
 	strict bool
 
-	mu      sync.Mutex
+	mu      sync.RWMutex
 	ip      core.IP4
 	mask    core.IP4
-	address string
 	dev     device
 	devName string
 	routes  []core.SysRouteEntry
@@ -82,15 +84,15 @@ func (t *Tun) CloseDevice() {
 
 // GetIP returns the current tunnel address.
 func (t *Tun) GetIP() core.IP4 {
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	t.mu.RLock()
+	defer t.mu.RUnlock()
 	return t.ip
 }
 
 // GetMask returns the current tunnel netmask.
 func (t *Tun) GetMask() core.IP4 {
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	t.mu.RLock()
+	defer t.mu.RUnlock()
 	return t.mask
 }
 
@@ -135,7 +137,6 @@ func (t *Tun) setAddress(cidr string) error {
 	t.mu.Lock()
 	t.ip = address.Host
 	t.mask = address.Mask
-	t.address = cidr
 	t.mu.Unlock()
 	utils.Infof("client address: %s", address.ToCIDR())
 	return nil
@@ -156,9 +157,9 @@ func (t *Tun) up() error {
 		return errInvalidDeviceName
 	}
 
-	t.mu.Lock()
+	t.mu.RLock()
 	ip, mask := t.ip, t.mask
-	t.mu.Unlock()
+	t.mu.RUnlock()
 
 	if err := configureDevice(actual, ip, mask, t.mtu); err != nil {
 		_ = dev.Close()
@@ -236,12 +237,16 @@ func (t *Tun) handleTunDevice(packet []byte) {
 		return
 	}
 
-	t.host.PeerMsgQueue().Write(core.Msg{Kind: core.MsgPacket, Data: packet}, 0)
+	// The read buffer is reused for the next packet, so hand a private copy to
+	// the queue instead of aliasing it.
+	data := make([]byte, len(packet))
+	copy(data, packet)
+	t.host.PeerMsgQueue().Write(core.Msg{Kind: core.MsgPacket, Data: data}, 0)
 }
 
 func (t *Tun) lookupRoute(dst core.IP4) core.IP4 {
-	t.mu.Lock()
-	defer t.mu.Unlock()
+	t.mu.RLock()
+	defer t.mu.RUnlock()
 	for _, route := range t.routes {
 		if dst.And(route.Mask) == route.Dst {
 			return route.Nexthop
@@ -262,9 +267,9 @@ func (t *Tun) handlePacket(packet []byte) {
 }
 
 func (t *Tun) writePacket(packet []byte) {
-	t.mu.Lock()
+	t.mu.RLock()
 	dev := t.dev
-	t.mu.Unlock()
+	t.mu.RUnlock()
 	if dev == nil {
 		return
 	}
@@ -284,6 +289,11 @@ func (t *Tun) handleSysRt(data []byte) error {
 	utils.Infof("route: %s/%d via %s", entry.Dst.String(), entry.Mask.Prefix(), entry.Nexthop.String())
 
 	t.mu.Lock()
+	if len(t.routes) >= maxRoutes {
+		t.mu.Unlock()
+		utils.Warnf("too many system routes, dropping %s/%d", entry.Dst.String(), entry.Mask.Prefix())
+		return nil
+	}
 	t.routes = append(t.routes, entry)
 	name := t.devName
 	t.mu.Unlock()

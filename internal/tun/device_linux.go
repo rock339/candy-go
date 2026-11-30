@@ -171,7 +171,8 @@ func addSystemRoute(name string, entry core.SysRouteEntry) error {
 	}
 
 	attrs := make([]byte, 0, 64)
-	attrs = appendRouteAttr(attrs, unix.RTA_DST, entry.Dst[:])
+	dst := entry.Dst.And(entry.Mask)
+	attrs = appendRouteAttr(attrs, unix.RTA_DST, dst[:])
 	attrs = appendRouteAttr(attrs, unix.RTA_GATEWAY, entry.Nexthop[:])
 	var oif [4]byte
 	binary.NativeEndian.PutUint32(oif[:], uint32(iface.Index))

@@ -53,11 +53,20 @@ func NewMsgQueue() *MsgQueue {
 	return &MsgQueue{sig: make(chan struct{}, 1)}
 }
 
+// maxQueuedPackets bounds the number of data packets waiting in a queue to
+// avoid unbounded memory growth under a flood.
+const maxQueuedPackets = 4096
+
 // Write appends a message. When limit is greater than zero and the queue is
-// already at or above the limit, the message is dropped.
+// already at or above the limit, the message is dropped. Data packets are also
+// capped at maxQueuedPackets regardless of limit.
 func (q *MsgQueue) Write(msg Msg, limit int) {
 	q.mu.Lock()
 	if limit > 0 && len(q.queue) >= limit {
+		q.mu.Unlock()
+		return
+	}
+	if msg.Kind == MsgPacket && len(q.queue) >= maxQueuedPackets {
 		q.mu.Unlock()
 		return
 	}

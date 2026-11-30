@@ -67,12 +67,18 @@ func parseStunResponse(buf []byte) (core.IP4, uint16, bool) {
 			if offset+pos+12 > len(buf) {
 				return ip, 0, false
 			}
+			if buf[offset+pos+5] != 0x01 { // only IPv4 is supported
+				break
+			}
 			port := binary.BigEndian.Uint16(buf[offset+pos+6 : offset+pos+8])
 			copy(ip[:], buf[offset+pos+8:offset+pos+12])
 			return ip, port, !ip.IsEmpty() && port != 0
 		case 0x0020: // XOR-MAPPED-ADDRESS
 			if offset+pos+12 > len(buf) {
 				return ip, 0, false
+			}
+			if buf[offset+pos+5] != 0x01 { // only IPv4 is supported
+				break
 			}
 			port := binary.BigEndian.Uint16(buf[offset+pos+6:offset+pos+8]) ^ 0x2112
 			copy(ip[:], buf[offset+pos+8:offset+pos+12])

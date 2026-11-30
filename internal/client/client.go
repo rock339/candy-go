@@ -20,6 +20,7 @@ import (
 // reconnection attempt, mirroring the original implementation.
 type Client struct {
 	running atomic.Bool
+	closed  atomic.Bool
 	once    sync.Once
 
 	tunQueue  *core.MsgQueue
@@ -50,6 +51,7 @@ func (c *Client) Running() bool { return c.running.Load() }
 // Shutdown stops all modules and closes their sockets.
 func (c *Client) Shutdown() {
 	c.once.Do(func() {
+		c.closed.Store(true)
 		c.running.Store(false)
 		c.ws.Close()
 		c.peer.Close()
@@ -75,6 +77,10 @@ func (c *Client) TunCIDR() string { return c.ws.TunCIDR() }
 // Run starts the client and blocks until the connection is closed.
 func (c *Client) Run() {
 	c.running.Store(true)
+	if c.closed.Load() {
+		c.running.Store(false)
+		return
+	}
 
 	if err := c.ws.Run(c); err != nil {
 		utils.Errorf("websocket client connect failed: %v", err)

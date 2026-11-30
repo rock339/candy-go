@@ -20,6 +20,9 @@ const (
 	controlIdleTimeout = 30 * time.Second
 	controlPingIdle    = 15 * time.Second
 	writeTimeout       = 3 * time.Second
+	// maxFrameSize bounds incoming WebSocket frames. Relayed IPv4 packets are
+	// small, while route batches can be larger; 1 MiB is a safe upper bound.
+	maxFrameSize = 1 << 20
 )
 
 // Client owns the control WebSocket connection and the optional relay data
@@ -97,6 +100,7 @@ func (c *Client) Run(host core.Host) error {
 	if err != nil {
 		return fmt.Errorf("websocket connect failed: %w", err)
 	}
+	conn.SetReadLimit(maxFrameSize)
 	c.sendMu.Lock()
 	c.conn = conn
 	c.sendMu.Unlock()
@@ -418,11 +422,6 @@ func (c *Client) handleMulti(buffer []byte) {
 	c.supervisorStarted = true
 	c.mu.Unlock()
 
-	c.relay.setKey(buffer[2:34])
-	c.relay.mu.Lock()
-	c.relay.target = target
-	c.relay.mu.Unlock()
-
 	for i := 0; i < target; i++ {
 		join := append([]byte(nil), buffer...)
 		go c.dataLoop(join)
@@ -450,12 +449,12 @@ func (c *Client) dataLoop(join []byte) {
 		} else {
 			delay *= 2
 		}
-		if delay > 30000 {
-			if failures > 5 {
-				delay = 300000
-			} else {
-				delay = 30000
-			}
+		maxDelay := 30000
+		if failures > 5 {
+			maxDelay = 300000
+		}
+		if delay > maxDelay {
+			delay = maxDelay
 		}
 		sleepMs := delay * utils.RandomInt(80, 120) / 100
 		utils.Debugf("data websocket reconnect in %d ms", sleepMs)
@@ -477,6 +476,7 @@ func (c *Client) connectData(join []byte) bool {
 	if err != nil {
 		return false
 	}
+	conn.SetReadLimit(maxFrameSize)
 	if !c.relay.running.Load() || !c.host.Running() {
 		_ = conn.Close()
 		return false

@@ -79,14 +79,11 @@ type Manager struct {
 	tunAddr core.Address
 	aead    cipher.AEAD
 
-	discoveryDisabled atomic.Bool
-	localP2PDisabled  atomic.Bool
-	startOnce         sync.Once
-	closeOnce         sync.Once
-	running           atomic.Bool
+	localP2PDisabled atomic.Bool
+	startOnce        sync.Once
+	closeOnce        sync.Once
 
 	socketMu sync.Mutex
-	mu       sync.Mutex
 	tickTick uint32
 
 	wg sync.WaitGroup
@@ -135,7 +132,6 @@ func (m *Manager) getTunIP() core.IP4 { return m.tunAddr.Host }
 // Run resolves the STUN server and starts the peer message loop.
 func (m *Manager) Run(host core.Host) error {
 	m.host = host
-	m.running.Store(true)
 	if err := m.updateStun(); err != nil {
 		return err
 	}
@@ -155,7 +151,6 @@ func (m *Manager) Wait() {
 // Close closes the UDP socket and stops all loops.
 func (m *Manager) Close() {
 	m.closeOnce.Do(func() {
-		m.running.Store(false)
 		m.socketMu.Lock()
 		conn := m.socket
 		m.socket = nil
@@ -268,9 +263,16 @@ func (m *Manager) handleTunAddr(data []byte) error {
 }
 
 func (m *Manager) startBackground() error {
+	if !m.host.Running() {
+		return nil
+	}
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{Port: m.listenPort})
 	if err != nil {
 		return err
+	}
+	if !m.host.Running() {
+		_ = conn.Close()
+		return nil
 	}
 	_ = conn.SetReadBuffer(16 * 1024 * 1024)
 	_ = conn.SetWriteBuffer(16 * 1024 * 1024)

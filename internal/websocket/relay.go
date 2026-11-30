@@ -24,24 +24,13 @@ type relay struct {
 	queue       *core.MsgQueue
 	running     atomic.Bool
 	connections atomic.Int32
-
-	mu     sync.Mutex
-	key    [32]byte
-	target int
-
-	conns sync.Map
+	conns       sync.Map
 }
 
 func newRelay() *relay {
 	r := &relay{queue: core.NewMsgQueue()}
 	r.running.Store(true)
 	return r
-}
-
-func (r *relay) setKey(key []byte) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	copy(r.key[:], key)
 }
 
 // closeAll closes every live data connection and stops the relay.

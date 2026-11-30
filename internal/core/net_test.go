@@ -106,3 +106,24 @@ func TestMsgQueueLimit(t *testing.T) {
 		t.Fatalf("queue should be empty, got %d", msg.Kind)
 	}
 }
+
+func TestMsgQueuePacketCap(t *testing.T) {
+	queue := NewMsgQueue()
+	for i := 0; i < maxQueuedPackets+16; i++ {
+		queue.Write(Msg{Kind: MsgPacket, Data: []byte{1}}, 0)
+	}
+	count := 0
+	for {
+		msg := queue.Read()
+		if msg.Kind == MsgTimeout {
+			break
+		}
+		count++
+		if count > maxQueuedPackets+16 {
+			t.Fatal("packet queue cap was not enforced")
+		}
+	}
+	if count != maxQueuedPackets {
+		t.Fatalf("queued packets = %d, want %d", count, maxQueuedPackets)
+	}
+}
