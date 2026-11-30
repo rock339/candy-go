@@ -37,6 +37,7 @@ type Client struct {
 
 	mu                sync.Mutex
 	conn              *websocket.Conn
+	connClosed        bool
 	tunCidr           string
 	supervisorStarted bool
 
@@ -102,6 +103,11 @@ func (c *Client) Run(host core.Host) error {
 	}
 	conn.SetReadLimit(maxFrameSize)
 	c.sendMu.Lock()
+	if c.connClosed || !c.host.Running() {
+		c.sendMu.Unlock()
+		_ = conn.Close()
+		return nil
+	}
 	c.conn = conn
 	c.sendMu.Unlock()
 
@@ -143,6 +149,7 @@ func (c *Client) Close() {
 	c.closeOnce.Do(func() {
 		c.relay.closeAll()
 		c.sendMu.Lock()
+		c.connClosed = true
 		conn := c.conn
 		c.conn = nil
 		c.sendMu.Unlock()

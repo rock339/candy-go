@@ -128,12 +128,14 @@ func findConfigPath(args []string) string {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
-		case arg == "-c" || arg == "--config":
+		case arg == "-c" || arg == "--config" || arg == "-config":
 			if i+1 < len(args) {
 				return args[i+1]
 			}
 		case strings.HasPrefix(arg, "--config="):
 			return strings.TrimPrefix(arg, "--config=")
+		case strings.HasPrefix(arg, "-config="):
+			return strings.TrimPrefix(arg, "-config=")
 		case strings.HasPrefix(arg, "-c="):
 			return strings.TrimPrefix(arg, "-c=")
 		}

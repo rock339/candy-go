@@ -4,7 +4,7 @@
 
 使用 Go 对 [candy](https://github.com/lanthora/candy) 客户端进行 1:1 重构，仅支持 **Debian/Linux**。服务端由 [cacao](https://github.com/lanthora/cacao) 提供。
 
-当前版本：**0.1.1**
+当前版本：**0.1.2**
 
 ## 特性
 
@@ -132,6 +132,17 @@ WantedBy=multi-user.target
 [GNU General Public License v3.0](LICENSE)。
 
 ## 版本
+
+### 0.1.2
+
+修复与优化：
+
+- 支持 Go flag 形式的 `-config`、`-config=` 参数，配置文件不再被忽略。
+- `Manager` 的 `tunAddr`/`aead` 增加 `RWMutex` 保护，消除消息循环与收发循环之间的竞态。
+- 修复启动窗口内 SIGTERM 可能丢失的问题，实例创建后立即补检退出信号。
+- WebSocket 拨号成功后复查关闭状态，避免 `Shutdown` 之后的连接泄漏。
+- `version.Version` 改为变量，支持 `-ldflags "-X ..."` 注入版本号。
+- 新增并发状态、关闭后拨号、配置路径等回归测试。
 
 ### 0.1.1
 

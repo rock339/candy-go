@@ -78,6 +78,7 @@ type Manager struct {
 
 	tunAddr core.Address
 	aead    cipher.AEAD
+	stateMu sync.RWMutex
 
 	localP2PDisabled atomic.Bool
 	startOnce        sync.Once
@@ -127,7 +128,11 @@ func clampRouteCost(cost int) int {
 // Password returns the shared password used for key derivation.
 func (m *Manager) Password() string { return m.password }
 
-func (m *Manager) getTunIP() core.IP4 { return m.tunAddr.Host }
+func (m *Manager) getTunIP() core.IP4 {
+	m.stateMu.RLock()
+	defer m.stateMu.RUnlock()
+	return m.tunAddr.Host
+}
 
 // Run resolves the STUN server and starts the peer message loop.
 func (m *Manager) Run(host core.Host) error {
@@ -252,13 +257,15 @@ func (m *Manager) handleTunAddr(data []byte) error {
 	if err != nil {
 		return err
 	}
-	m.tunAddr = addr
 	key := deriveKey(m.password, addr.Host)
 	aead, err := newGCM(key)
 	if err != nil {
 		return err
 	}
+	m.stateMu.Lock()
+	m.tunAddr = addr
 	m.aead = aead
+	m.stateMu.Unlock()
 	return nil
 }
 
@@ -346,6 +353,10 @@ func (m *Manager) tickLoop() {
 
 func (m *Manager) pollLoop(conn *net.UDPConn) {
 	defer m.wg.Done()
+	m.stateMu.RLock()
+	aead := m.aead
+	m.stateMu.RUnlock()
+
 	buffer := make([]byte, 1500)
 	for m.host.Running() {
 		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
@@ -368,7 +379,7 @@ func (m *Manager) pollLoop(conn *net.UDPConn) {
 			m.handleStunResponse(data)
 			continue
 		}
-		if plaintext, err := decryptGCM(m.aead, data); err == nil {
+		if plaintext, err := decryptGCM(aead, data); err == nil {
 			m.handleMessage(plaintext, address)
 		}
 	}

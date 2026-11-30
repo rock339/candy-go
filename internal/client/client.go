@@ -88,6 +88,10 @@ func (c *Client) Run() {
 		c.ws.Wait()
 		return
 	}
+	if !c.running.Load() {
+		c.ws.Wait()
+		return
+	}
 	if err := c.tun.Run(c); err != nil {
 		utils.Errorf("tun init failed: %v", err)
 		c.Shutdown()

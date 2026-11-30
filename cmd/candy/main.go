@@ -91,6 +91,11 @@ func main() {
 	for !stopped.Load() {
 		instance := client.New(cfg)
 		current.Store(instance)
+		// A signal may have arrived between the loop check and Store, in
+		// which case the handler saw a nil instance and could not shut it down.
+		if stopped.Load() {
+			instance.Shutdown()
+		}
 		instance.Run()
 		if stopped.Load() {
 			break

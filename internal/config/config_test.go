@@ -49,7 +49,9 @@ func TestFindConfigPath(t *testing.T) {
 	cases := [][]string{
 		{"-c", "/tmp/a.cfg"},
 		{"--config", "/tmp/a.cfg"},
+		{"-config", "/tmp/a.cfg"},
 		{"--config=/tmp/a.cfg"},
+		{"-config=/tmp/a.cfg"},
 		{"-c=/tmp/a.cfg"},
 	}
 	for _, args := range cases {

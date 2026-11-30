@@ -190,6 +190,32 @@ func TestHandshakeWithMockServer(t *testing.T) {
 	}
 }
 
+// TestRunAfterClose ensures Run cannot keep a connection alive after Close.
+func TestRunAfterClose(t *testing.T) {
+	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer conn.Close()
+		for {
+			if _, _, err := conn.ReadMessage(); err != nil {
+				return
+			}
+		}
+	}))
+	defer server.Close()
+
+	host := newFakeHost()
+	client := NewClient("", "pw", "ws"+strings.TrimPrefix(server.URL, "http"), 1, "", "0.0.0.0/0", "0123456789abcdef")
+	client.Close()
+	if err := client.Run(host); err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	client.Wait()
+}
+
 type stringError string
 
 func (e stringError) Error() string { return string(e) }

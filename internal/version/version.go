@@ -4,5 +4,8 @@
 // messages.
 package version
 
-// Version is the release version of this client.
-const Version = "0.1.1"
+// Version is the release version of this client. It is a variable so packagers
+// can inject a version at build time:
+//
+//	go build -ldflags "-X github.com/rock339/candy-go/internal/version.Version=0.1.2"
+var Version = "0.1.2"
