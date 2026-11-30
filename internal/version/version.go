@@ -7,5 +7,5 @@ package version
 // Version is the release version of this client. It is a variable so packagers
 // can inject a version at build time:
 //
-//	go build -ldflags "-X github.com/rock339/candy-go/internal/version.Version=0.1.5"
-var Version = "0.1.5"
+//	go build -ldflags "-X github.com/rock339/candy-go/internal/version.Version=0.2.1"
+var Version = "0.2.1"

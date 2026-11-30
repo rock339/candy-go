@@ -369,10 +369,18 @@ func (m *Manager) currentAEAD() cipher.AEAD {
 	return m.aead
 }
 
+// maxP2PDatagramSize is the receive buffer size for P2P UDP packets. A packet
+// on the wire is at most MTU+49 bytes (20-byte IPIP header, 1-byte message
+// kind, 12-byte IV and 16-byte GCM tag). The MTU may be configured up to 9000,
+// so a single Ethernet frame is too small: a truncated datagram would fail
+// authentication and be dropped silently. Size the buffer for the largest UDP
+// payload instead.
+const maxP2PDatagramSize = 64 * 1024
+
 func (m *Manager) pollLoop(conn *net.UDPConn) {
 	defer m.wg.Done()
 
-	buffer := make([]byte, 1500)
+	buffer := make([]byte, maxP2PDatagramSize)
 	for m.host.Running() {
 		_ = conn.SetReadDeadline(time.Now().Add(time.Second))
 		n, address, err := conn.ReadFromUDP(buffer)

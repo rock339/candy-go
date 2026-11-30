@@ -4,7 +4,7 @@
 
 使用 Go 对 [candy](https://github.com/lanthora/candy) 客户端进行 1:1 重构，仅支持 **Debian/Linux**。服务端由 [cacao](https://github.com/lanthora/cacao) 提供。
 
-当前版本：**0.1.5**
+当前版本：**0.2.1**
 
 ## 特性
 
@@ -136,6 +136,12 @@ WantedBy=multi-user.target
 [GNU General Public License v3.0](LICENSE)。
 
 ## 版本
+
+### 0.2.1
+
+修复：
+
+- P2P 收包缓冲由固定 1500 字节改为 64 KiB。此前 MTU ≥1452 时，线上报文（MTU+49）超过缓冲被截断，解密失败后静默丢弃，表现为「小包通、大包不通」；现在支持到 MTU 9000。
 
 ### 0.1.5
 
