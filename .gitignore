@@ -1,0 +1,12 @@
+# Build output
+/candy
+/bin/
+
+# Go test and coverage
+*.test
+*.out
+coverage.html
+
+# Editor
+.idea/
+.vscode/

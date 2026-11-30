@@ -1,0 +1,136 @@
+# Candy Go
+
+> 本项目由 AI 生成。
+
+使用 Go 对 [candy](https://github.com/lanthora/candy) 客户端进行 1:1 重构，仅支持 **Debian/Linux**。服务端由 [cacao](https://github.com/lanthora/cacao) 提供。
+
+当前版本：**0.1.0**
+
+## 特性
+
+- 与 candy 协议逐字节兼容，可直接连接 cacao。
+- WebSocket 控制连接，支持 `ws://` 与 `wss://`。
+- 支持 DHCP 动态地址与静态 TUN 地址。
+- SHA-256 认证、虚拟 MAC 校验。
+- AES-256-GCM 端到端加密 P2P。
+- STUN 探测、UDP 打洞、心跳与状态机。
+- 多 WebSocket 数据连接（1-8 条）与数据面 relay。
+- 路由中继、RTT 路由表、服务端系统路由下发。
+- 广播、组播与主动发现。
+- 地址与虚拟 MAC 持久化。
+
+## 构建
+
+要求 Go 1.22 或更高版本。
+
+```bash
+git clone https://github.com/rock339/candy-go.git
+cd candy-go
+go build -o candy ./cmd/candy
+```
+
+安装：
+
+```bash
+sudo install -m 0755 candy /usr/local/bin/candy
+sudo cp candy.cfg /etc/candy.cfg
+```
+
+## 运行要求
+
+- Debian/Linux，需要 root 或 `CAP_NET_ADMIN`。
+- 需要 `/dev/net/tun`。
+- 默认创建名为 `candy` 的 TUN 设备，配置 `name` 后为 `candy-<name>`。
+- 使用原生 ioctl 配置地址与 MTU，使用 netlink 添加路由。
+
+## 配置
+
+命令行参数优先级高于配置文件。
+
+| 参数 | 说明 | 默认值 |
+| --- | --- | --- |
+| `-c, --config` | 配置文件路径 | 空 |
+| `-m, --mode` | 工作模式，仅支持 `client` | `client` |
+| `-w, --websocket` | 信令地址，支持 `ws://` 与 `wss://` | 必填 |
+| `-p, --password` | 认证与 P2P 加密密码 | 空 |
+| `-n, --name` | TUN 设备名后缀 | 空 |
+| `-t, --tun` | 静态 TUN 地址；省略则请求 DHCP | 空 |
+| `--strict` | 丢弃源/目的不在 TUN 网段内的报文 | `false` |
+| `-s, --stun` | STUN 服务地址 | 空 |
+| `--discovery` | 主动发现间隔（秒），0 表示关闭 | `0` |
+| `-r, --route` | 中继路由开销，0 表示关闭 | `0` |
+| `--port` | P2P 本地 UDP 端口，0 由系统分配 | `0` |
+| `--connections` | WebSocket 连接数（1-8） | `1` |
+| `--mtu` | TUN 设备 MTU | `1400` |
+| `--localhost` | 用于 P2P 的本地 IPv4 地址 | 自动探测 |
+| `--debug` | 输出调试日志 | `false` |
+| `--no-timestamp` | 日志不显示时间戳 | `false` |
+| `--logdir` | 日志写入 `<dir>/app.log` 并轮转 | 空 |
+| `-v, --version` | 打印版本号 | - |
+
+配置文件示例见 [candy.cfg](candy.cfg)。服务端选项 `dhcp`、`sdwan` 会被忽略，请在 cacao 中配置。
+
+## 示例
+
+```bash
+# 静态地址
+./candy -w wss://server.example.com/user -p password -t 192.168.202.1/24
+
+# 动态地址（DHCP）+ STUN
+./candy -w wss://server.example.com/user -p password -s stun://stun.example.com
+
+# 启用发现与中继
+./candy -w wss://server.example.com/user -p password \
+  -s stun://stun.example.com --discovery 300 -r 5
+
+# 使用配置文件
+./candy -c /etc/candy.cfg
+```
+
+cacao 通过 WebSocket 路径区分用户与网络：`wss://canets.org/<username>`、`wss://canets.org/<username>/<netname>`。
+
+## 持久化
+
+状态保存在 `/var/lib/candy/`，格式与上游一致：
+
+```
+address/<name>   最近一次分配的地址
+vmac/<name>      虚拟 MAC
+```
+
+## systemd
+
+```ini
+[Unit]
+Description=Candy Go client
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/local/bin/candy --no-timestamp -c /etc/candy.cfg
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
+```
+
+## 协议兼容性
+
+- 消息类型与字段布局与上游一致：`AUTH/FORWARD/DHCP/PEER/VMAC/DISCOVERY/ROUTE/MULTI/JOIN/GENERAL`。
+- 认证哈希：`SHA-256(password || IPv4 || big-endian int64 timestamp)`。
+- P2P 密钥：`SHA-256(password || 隧道地址反序字节)`，报文为 `IV(12) || TAG(16) || CIPHERTEXT`，算法 AES-256-GCM。
+- WebSocket PING 负载：`candy::linux::<version>::<hostname>`。
+- 多连接通过 `MULTI` 协商，数据连接以 `JOIN` 加入，仅承载 `FORWARD`。
+
+## 限制
+
+- 仅支持 Debian/Linux 客户端，不包含服务端。
+- `wss://` 不校验服务端证书（等价 `VERIFY_NONE`），请仅在可信网络中使用。
+
+## 许可证
+
+[GNU General Public License v3.0](LICENSE)。
+
+## 版本
+
+**0.1.0**：candy 客户端 Go 重构版，仅支持 Debian/Linux。
